@@ -126,6 +126,18 @@ type EmotionConfig = {
   emotions: Record<string, { examples: string[] }>;
 };
 
+type TypoConfig = {
+  enabled: boolean;
+  probability: number;
+  maxPerTurn: number;
+  minChars: number;
+};
+
+type SelfCorrectionConfig = {
+  enabled: boolean;
+  probability: number;
+};
+
 type PersonalizationConfig = {
   persona: string;
   replyStyleTheme: string;
@@ -133,6 +145,8 @@ type PersonalizationConfig = {
   pseudoHuman: {
     enabled: boolean;
   };
+  typo: TypoConfig;
+  selfCorrection: SelfCorrectionConfig;
   emotion: EmotionConfig;
   replyStyle: {
     baseStyle: string;
@@ -305,6 +319,16 @@ const emptyPersonalizationConfig: PersonalizationConfig = {
   pseudoHuman: {
     enabled: false,
   },
+  typo: {
+    enabled: false,
+    probability: 0.08,
+    maxPerTurn: 1,
+    minChars: 6,
+  },
+  selfCorrection: {
+    enabled: false,
+    probability: 0.7,
+  },
   emotion: {
     defaultEmotion: "default",
     updateIntervalMs: 3600000,
@@ -355,6 +379,23 @@ function compactLineArray(value: unknown): string[] {
     return [];
   }
   return value.map((item) => String(item || "").trim()).filter(Boolean);
+}
+
+function clampProbability(value: unknown, fallback = 0): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(1, Math.max(0, num));
+}
+
+function clampInt(
+  value: unknown,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  const num = Math.floor(Number(value));
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, num));
 }
 
 function sanitizeSettingsForSave(settings: SettingsConfig): SettingsConfig {
@@ -478,6 +519,18 @@ function sanitizePersonalizationForSave(
     emotionTheme: String(personalization.emotionTheme || "").trim(),
     pseudoHuman: {
       enabled: Boolean(personalization.pseudoHuman?.enabled),
+    },
+    typo: {
+      ...personalization.typo,
+      enabled: Boolean(personalization.typo?.enabled),
+      probability: clampProbability(personalization.typo?.probability),
+      maxPerTurn: clampInt(personalization.typo?.maxPerTurn, 0, 3, 1),
+      minChars: clampInt(personalization.typo?.minChars, 1, 80, 6),
+    },
+    selfCorrection: {
+      ...personalization.selfCorrection,
+      enabled: Boolean(personalization.selfCorrection?.enabled),
+      probability: clampProbability(personalization.selfCorrection?.probability),
     },
     emotion: normalizeEmotionConfig(personalization.emotion),
     replyStyle: {
@@ -612,6 +665,16 @@ export function AIConfigPage() {
         emotionTheme: emotionTheme ? emotionTheme.id : "",
         pseudoHuman: {
           enabled: Boolean(rawPersonalization.pseudoHuman?.enabled),
+        },
+        typo: {
+          ...emptyPersonalizationConfig.typo,
+          ...(rawPersonalization.typo || {}),
+        },
+        selfCorrection: {
+          enabled: Boolean(rawPersonalization.selfCorrection?.enabled),
+          probability:
+            rawPersonalization.selfCorrection?.probability ??
+            emptyPersonalizationConfig.selfCorrection.probability,
         },
         emotion: emotionTheme
           ? {
@@ -1131,6 +1194,24 @@ export function AIConfigPage() {
   const emotionOptions = Array.from(
     new Set(["default", ...Object.keys(personalization.emotion.emotions)]),
   );
+  const updateTypo = <K extends keyof TypoConfig>(
+    key: K,
+    value: TypoConfig[K],
+  ) => {
+    setPersonalization((prev) => ({
+      ...prev,
+      typo: { ...prev.typo, [key]: value },
+    }));
+  };
+  const updateSelfCorrection = <K extends keyof SelfCorrectionConfig>(
+    key: K,
+    value: SelfCorrectionConfig[K],
+  ) => {
+    setPersonalization((prev) => ({
+      ...prev,
+      selfCorrection: { ...prev.selfCorrection, [key]: value },
+    }));
+  };
   const replyThemeLocked = isBuiltinThemeId(personalization.replyStyleTheme);
   const emotionThemeLocked = isBuiltinThemeId(personalization.emotionTheme);
   const pseudoHumanEnabled = personalization.pseudoHuman.enabled;
@@ -1644,6 +1725,100 @@ export function AIConfigPage() {
             />
           </div>
         </CardHeader>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="space-y-1.5">
+              <CardTitle>错别字模拟</CardTitle>
+              <CardDescription>
+                按概率在发出前改掉回复里的一个字，不交给模型决定。命中时会跳过链接、引用、代码和 Markdown 块。
+              </CardDescription>
+            </div>
+            <Switch
+              className="shrink-0"
+              checked={personalization.typo.enabled}
+              onCheckedChange={(checked) => updateTypo("enabled", checked)}
+            />
+          </div>
+        </CardHeader>
+        {personalization.typo.enabled ? (
+          <CardContent className="grid gap-4 md:grid-cols-3">
+            <Field label="触发概率" hint="0 到 1，每条消息独立判断">
+              <NumberInput
+                step="0.01"
+                min={0}
+                max={1}
+                value={personalization.typo.probability}
+                onValueChange={(value) => {
+                  if (value !== null) updateTypo("probability", value);
+                }}
+              />
+            </Field>
+            <Field label="每轮最多" hint="一轮里最多制造几处错字">
+              <NumberInput
+                step="1"
+                min={0}
+                max={3}
+                value={personalization.typo.maxPerTurn}
+                onValueChange={(value) => {
+                  if (value !== null) updateTypo("maxPerTurn", value);
+                }}
+              />
+            </Field>
+            <Field label="最短消息长度" hint="太短的消息不改，避免整句变味">
+              <NumberInput
+                step="1"
+                min={1}
+                value={personalization.typo.minChars}
+                onValueChange={(value) => {
+                  if (value !== null) updateTypo("minChars", value);
+                }}
+              />
+            </Field>
+          </CardContent>
+        ) : null}
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="space-y-1.5">
+              <CardTitle>自我纠正</CardTitle>
+              <CardDescription>
+                出现错字后，按概率单独补发一次正确的字；不注入提示词，也不让模型参与。
+              </CardDescription>
+            </div>
+            <Switch
+              className="shrink-0"
+              checked={personalization.selfCorrection.enabled}
+              onCheckedChange={(checked) =>
+                updateSelfCorrection("enabled", checked)
+              }
+            />
+          </div>
+        </CardHeader>
+        {personalization.selfCorrection.enabled ? (
+          <CardContent className="grid gap-4 md:grid-cols-3">
+            <Field
+              label="补发概率"
+              hint="0 到 1；只有真的产生了错字才会触发，例如把「觉得」打成「觉的」后补发「觉得」"
+            >
+              <NumberInput
+                step="0.01"
+                min={0}
+                max={1}
+                value={personalization.selfCorrection.probability}
+                onValueChange={(value) => {
+                  if (value !== null) {
+                    updateSelfCorrection("probability", value);
+                  }
+                }}
+              />
+            </Field>
+          </CardContent>
+        ) : null}
       </Card>
 
       <ThemePackSection
