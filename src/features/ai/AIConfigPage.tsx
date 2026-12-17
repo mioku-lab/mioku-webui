@@ -61,6 +61,7 @@ type BaseConfig = {
   workingModel?: string;
   multimodalWorkingModel?: string;
   isMultimodal?: boolean;
+  mainSupportsVision?: boolean;
   enableMediaRecognition: boolean;
   ignorePrivateChat: boolean;
   historyCount: number;
@@ -1473,15 +1474,25 @@ export function AIConfigPage() {
           </CardHeader>
           <CardContent className="grid gap-4 md:grid-cols-2">
             <div className="rounded-md border p-3 text-sm">
-              <p className="font-medium">主模型读取图片</p>
+              <p className="font-medium">图片读取方式</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                由视觉模型能力自动推断（当前：
-                {base.isMultimodal ? "支持多模态" : "不支持/未绑定"}）
+                {base.mainSupportsVision
+                  ? "当前主模型支持视觉，图片会直接随消息交给主模型读取。"
+                  : base.isMultimodal
+                    ? "当前主模型不支持视觉，图片会先交给视觉模型生成文字描述，再提供给主模型。"
+                    : "当前主模型不支持视觉，且未绑定可用的视觉模型，图片内容无法读取。"}
+              </p>
+              <p className="mt-2 text-xs text-muted-foreground">
+                主模型：{base.model || "未绑定"}
+                {base.mainSupportsVision ? "（支持视觉）" : "（不支持视觉）"}
+                <br />
+                视觉模型：{base.multimodalWorkingModel || "未绑定"}
+                {base.isMultimodal ? "（支持视觉）" : "（不可看图）"}
               </p>
             </div>
             <ToggleField
-              title="聊天媒体识别"
-              description="使用视觉角色模型生成图片和视频摘要"
+              title="后台媒体识别"
+              description="后台生成群聊图片和视频摘要供历史使用；当前消息的图片会在主模型不支持视觉时自动描述"
               checked={base.enableMediaRecognition}
               onChange={(checked) =>
                 updateBase("enableMediaRecognition", checked)
