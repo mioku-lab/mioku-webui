@@ -1,38 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Link,
-  NavLink,
-  Outlet,
-  useLocation,
-  useNavigate,
-} from "react-router-dom";
+import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Menu, X } from "lucide-react";
 import { ThemeToggle } from "./ThemeToggle";
 import { Button } from "@/components/ui/button";
 import { TopbarContext } from "./TopbarContext";
+import { SidebarNav } from "./SidebarNav";
+import { useSidebarGroups } from "./useSidebarGroups";
 import type { ReactNode, WheelEvent } from "react";
 import { apiFetch } from "@/lib/api";
 import { toast } from "sonner";
 import { confirm } from "@/components/ui/confirm";
-
-const navItems = [
-  { to: "/", label: "运行状态" },
-  { to: "/config", label: "Mioku 设置" },
-  { to: "/ai", label: "AI 设置" },
-  { to: "/agent", label: "Agent" },
-  { to: "/ai-usage", label: "使用统计" },
-  { to: "/store", label: "插件市场" },
-  { to: "/packs", label: "资源包" },
-  { to: "/plugins", label: "插件管理" },
-  { to: "/services", label: "服务管理" },
-  { to: "/adapters", label: "适配器管理" },
-  { to: "/plugin-config", label: "插件配置" },
-  { to: "/service-config", label: "服务配置" },
-  { to: "/adapter-config", label: "适配器配置" },
-  { to: "/data-management", label: "数据管理" },
-  { to: "/webui", label: "WebUI 管理" },
-  { to: "/about", label: "关于" },
-];
 
 const MIOKU_UPDATE_MODAL_LAST_SHOWN_KEY = "mioku_update_modal_last_shown_at";
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -52,6 +29,7 @@ export function AppShell() {
   const islandHideDistance = 56;
   const location = useLocation();
   const navigate = useNavigate();
+  const { openGroups, toggleGroup } = useSidebarGroups(location.pathname);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [topbarMode, setTopbarMode] = useState<"initial" | "island" | "hidden">(
     "initial",
@@ -247,11 +225,11 @@ export function AppShell() {
           onClick={() => setMobileMenuOpen(false)}
         />
         <aside
-          className={`fixed inset-y-0 left-0 z-40 w-[272px] border-r bg-card p-4 panel-glow transition-transform duration-300 ease-out md:hidden ${
+          className={`fixed inset-y-0 left-0 z-40 flex w-[272px] flex-col border-r bg-card p-4 panel-glow transition-transform duration-300 ease-out md:hidden ${
             mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
           }`}
         >
-          <div className="mb-5 flex items-center justify-between">
+          <div className="mb-4 flex shrink-0 items-center justify-between">
             <Link
               to="/"
               onClick={() => setMobileMenuOpen(false)}
@@ -268,27 +246,19 @@ export function AppShell() {
               <X className="h-4 w-4" />
             </Button>
           </div>
-          <div className="space-y-1">
-            {navItems.map((item) => (
-              <NavLink
-                key={`mobile-${item.to}`}
-                to={item.to}
-                end={item.to === "/"}
-                onClick={() => setMobileMenuOpen(false)}
-                className={({ isActive }) =>
-                  `block rounded-md px-3 py-2 text-sm transition ${isActive ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`
-                }
-              >
-                {item.label}
-              </NavLink>
-            ))}
+          <div className="topbar-scroll -mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pb-1">
+            <SidebarNav
+              openGroups={openGroups}
+              onToggleGroup={toggleGroup}
+              onNavigate={() => setMobileMenuOpen(false)}
+            />
           </div>
         </aside>
 
         <div className="mx-auto grid max-w-7xl grid-cols-1 gap-3 px-3 md:grid-cols-[240px_minmax(0,1fr)] md:gap-6 md:px-0">
           <aside className="hidden md:block">
-            <div className="topbar-scroll sticky top-6 h-[calc(100vh-3rem)] overflow-y-auto rounded-xl border bg-card p-3 panel-glow animate-soft-pop">
-              <div className="sticky top-0 z-10 bg-card/95 pb-3 pt-1 backdrop-blur">
+            <div className="sticky top-6 flex h-[calc(100vh-3rem)] flex-col overflow-hidden rounded-xl border bg-card p-3 panel-glow animate-soft-pop">
+              <div className="flex shrink-0 items-center pb-3">
                 <Link
                   to="/"
                   className="block rounded-lg px-2 py-1 text-lg font-bold text-primary"
@@ -296,19 +266,11 @@ export function AppShell() {
                   Mioku WebUI
                 </Link>
               </div>
-              <div className="space-y-1">
-                {navItems.map((item) => (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    end={item.to === "/"}
-                    className={({ isActive }) =>
-                      `block rounded-md px-3 py-2 text-sm transition ${isActive ? "bg-primary text-primary-foreground" : "hover:bg-secondary"}`
-                    }
-                  >
-                    {item.label}
-                  </NavLink>
-                ))}
+              <div className="topbar-scroll -mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pb-1">
+                <SidebarNav
+                  openGroups={openGroups}
+                  onToggleGroup={toggleGroup}
+                />
               </div>
             </div>
           </aside>

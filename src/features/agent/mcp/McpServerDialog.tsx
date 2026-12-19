@@ -212,7 +212,7 @@ export function McpServerDialog({
         </>
       }
     >
-      <div className="max-h-[60vh] space-y-4 overflow-y-auto pr-1">
+      <div className="-mx-1 max-h-[60vh] space-y-4 overflow-y-auto px-1">
         <div className="grid gap-4 md:grid-cols-2">
           <Field label="名称" hint="同时作为工具名前缀：mcp__<名称>__<工具>">
             <Input

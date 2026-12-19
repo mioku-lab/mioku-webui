@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ExternalLink,
   LoaderCircle,
@@ -39,6 +39,7 @@ export function SourceManagerDialog({
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [removingId, setRemovingId] = useState("");
+  const formRef = useRef<HTMLFormElement>(null);
 
   const resetForm = () => {
     setEditingId("");
@@ -56,6 +57,14 @@ export function SourceManagerDialog({
       repo: source.repo,
       indexUrl: source.indexUrl,
       mirror: source.mirror,
+    });
+    window.requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? "auto"
+          : "smooth",
+        block: "start",
+      });
     });
   };
 
@@ -118,7 +127,7 @@ export function SourceManagerDialog({
       onClose={onClose}
       className="max-w-2xl"
     >
-      <div className="max-h-[68vh] space-y-5 overflow-y-auto pr-1">
+      <div className="-mx-1 max-h-[68vh] space-y-5 overflow-y-auto px-1">
         <div className="space-y-2">
           {sources.length === 0 && (
             <p className="rounded-lg border border-dashed px-3 py-4 text-sm text-muted-foreground">
@@ -191,7 +200,11 @@ export function SourceManagerDialog({
           ))}
         </div>
 
-        <form onSubmit={save} className="space-y-3 border-t pt-4">
+        <form
+          ref={formRef}
+          onSubmit={save}
+          className="scroll-mt-2 space-y-3 border-t pt-4"
+        >
           <div className="flex items-center justify-between">
             <h4 className="text-sm font-medium">
               {editingId ? "编辑资源包源" : "添加资源包源"}
