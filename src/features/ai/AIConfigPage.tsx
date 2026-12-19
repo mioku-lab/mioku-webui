@@ -267,7 +267,7 @@ const emptySettingsConfig: SettingsConfig = {
     timeoutMs: 8000,
     defaultLimit: 5,
     maxLimit: 8,
-    maxSearchCount: 2,
+    maxSearchCount: 5,
   },
   webReader: {
     enabled: true,
@@ -2184,6 +2184,7 @@ export function AIConfigPage() {
               />
               <NumberField
                 label="最大搜索次数"
+                hint="每轮回复内 web_search / web_read_page 的合计调用上限，下一轮回复会重置"
                 value={settings.searxng.maxSearchCount}
                 onChange={(value) =>
                   setSettings((prev) => ({
