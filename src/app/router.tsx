@@ -17,6 +17,7 @@ import {
   PluginManagePage,
   PluginStorePage,
   Protected,
+  ResourcePacksPage,
   ServiceConfigPage,
   ServiceManagePage,
   WebUIManagePage,
@@ -158,6 +159,14 @@ export const router = createBrowserRouter([
         element: (
           <LazyWrap>
             <PluginStorePage />
+          </LazyWrap>
+        ),
+      },
+      {
+        path: "packs",
+        element: (
+          <LazyWrap>
+            <ResourcePacksPage />
           </LazyWrap>
         ),
       },

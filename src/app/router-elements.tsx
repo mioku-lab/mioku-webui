@@ -80,6 +80,11 @@ export const PluginStorePage = lazy(() =>
     default: m.PluginStorePage,
   })),
 );
+export const ResourcePacksPage = lazy(() =>
+  import("@/features/packs/ResourcePacksPage").then((m) => ({
+    default: m.ResourcePacksPage,
+  })),
+);
 
 export function Protected({ children }: { children: ReactNode }) {
   const token = getAuthToken();

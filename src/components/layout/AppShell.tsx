@@ -22,6 +22,7 @@ const navItems = [
   { to: "/agent", label: "Agent" },
   { to: "/ai-usage", label: "使用统计" },
   { to: "/store", label: "插件市场" },
+  { to: "/packs", label: "资源包" },
   { to: "/plugins", label: "插件管理" },
   { to: "/services", label: "服务管理" },
   { to: "/adapters", label: "适配器管理" },
