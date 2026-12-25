@@ -163,11 +163,6 @@ export function ResourcePacksPage() {
     () => new Set(installed.map((pack) => installedKey(pack))),
     [installed],
   );
-  const sourceRepos = useMemo(
-    () => new Map(sources.map((source) => [source.id, source.repo])),
-    [sources],
-  );
-
   const query = searchInput.trim().toLowerCase();
   const filteredPacks = useMemo(() => {
     return catalog.packs.filter((pack) => {
@@ -244,7 +239,7 @@ export function ResourcePacksPage() {
       <div className="relative">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
-          placeholder="搜索人格卡、表情包、标签或来源..."
+          placeholder="搜索名字或简介..."
           value={searchInput}
           onChange={(event) => setSearchInput(event.target.value)}
           className="pl-9 pr-10"
@@ -296,7 +291,6 @@ export function ResourcePacksPage() {
                 pack={pack}
                 installed={installedKeys.has(key)}
                 installing={installingKey === key}
-                sourceRepo={sourceRepos.get(pack.sourceId) || ""}
                 onInstall={() => void install(pack)}
                 onUninstall={() => void uninstall(pack)}
               />
