@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Bot,
   BrainCircuit,
@@ -576,6 +576,7 @@ export function AIConfigPage() {
   });
   const [groupOptions, setGroupOptions] = useState<DatasourceOption[]>([]);
   const [stickerOptions, setStickerOptions] = useState<StickerOption[]>([]);
+  const [memeFolders, setMemeFolders] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState<ConfigTab>("model");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -586,6 +587,19 @@ export function AIConfigPage() {
   useUnsavedChanges(hasChanges, {
     message: "AI 设置还没有保存，确定要离开吗？",
   });
+
+  const loadStickerLibrary = useCallback(async () => {
+    const [stickersRes, foldersRes] = await Promise.all([
+      apiFetch<{ data: StickerOption[] }>("/api/ai/stickers").catch(() => ({
+        data: [],
+      })),
+      apiFetch<{ data: string[] }>("/api/meme/folders").catch(() => ({
+        data: [],
+      })),
+    ]);
+    setStickerOptions(stickersRes.data || []);
+    setMemeFolders(foldersRes.data || []);
+  }, []);
 
   const load = async (options: { silent?: boolean } = {}) => {
     if (!options.silent) setLoading(true);
@@ -598,6 +612,7 @@ export function AIConfigPage() {
         skillsRes,
         groupsRes,
         stickersRes,
+        foldersRes,
         memoryRes,
         themesRes,
       ] = await Promise.all([
@@ -614,6 +629,9 @@ export function AIConfigPage() {
           "/api/plugin-config/datasources/qq_groups",
         ),
         apiFetch<{ data: StickerOption[] }>("/api/ai/stickers").catch(() => ({
+          data: [],
+        })),
+        apiFetch<{ data: string[] }>("/api/meme/folders").catch(() => ({
           data: [],
         })),
         apiFetch<{ data: Partial<MemoryConfig> }>("/api/ai/memory").catch(
@@ -751,6 +769,7 @@ export function AIConfigPage() {
       });
       setGroupOptions(groupsRes.data || []);
       setStickerOptions(stickersRes.data || []);
+      setMemeFolders(foldersRes.data || []);
       const nextMemory: MemoryConfig = {
         ...emptyMemoryConfig,
         ...(memoryRes.data || {}),
@@ -2526,9 +2545,37 @@ export function AIConfigPage() {
         </div>
         <StickerPicker
           options={stickerOptions}
+          folders={memeFolders}
           characters={personalization.emoji.characters}
           stickers={personalization.emoji.stickers}
           disabled={!personalization.emoji.enabled}
+          onReload={loadStickerLibrary}
+          onImported={(character, stickerIds) =>
+            setPersonalization((prev) => {
+              const characters = prev.emoji.characters;
+              const stickers = prev.emoji.stickers;
+              return {
+                ...prev,
+                emoji: {
+                  ...prev.emoji,
+                  characters:
+                    characters.length === 0 ||
+                    characters.includes(character)
+                      ? characters
+                      : [...characters, character],
+                  stickers:
+                    stickers.length === 0
+                      ? stickers
+                      : [
+                          ...stickers,
+                          ...stickerIds.filter(
+                            (stickerId) => !stickers.includes(stickerId),
+                          ),
+                        ],
+                },
+              };
+            })
+          }
           onCharactersChange={(characters) =>
             setPersonalization((prev) => ({
               ...prev,

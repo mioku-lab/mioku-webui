@@ -226,7 +226,9 @@ export function PluginStorePage() {
   const [urlInput, setUrlInput] = useState("");
   const [urlTarget, setUrlTarget] = useState<"plugin" | "service" | "adapter">("plugin");
   const [installing, setInstalling] = useState(false);
-  const [installingKey, setInstallingKey] = useState("");
+  const [installingKeys, setInstallingKeys] = useState<Set<string>>(
+    () => new Set(),
+  );
 
   const [servicePickerOpen, setServicePickerOpen] = useState(false);
   const [servicePickerMissing, setServicePickerMissing] = useState<string[]>(
@@ -486,7 +488,7 @@ export function PluginStorePage() {
     });
     if (!ok) return;
 
-    setInstallingKey(item.npm);
+    setInstallingKeys((prev) => new Set(prev).add(item.npm));
     try {
       const result = await apiFetch<any>("/api/manage/install", {
         method: "POST",
@@ -530,7 +532,11 @@ export function PluginStorePage() {
     } catch (error) {
       if (!(error instanceof Error)) toast.error("安装失败");
     } finally {
-      setInstallingKey("");
+      setInstallingKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(item.npm);
+        return next;
+      });
     }
   };
 
@@ -816,10 +822,10 @@ export function PluginStorePage() {
                         }}
                         disabled={
                           isInstalled(item.name, item.type) ||
-                          installingKey === item.npm
+                          installingKeys.has(item.npm)
                         }
                       >
-                        {installingKey === item.npm ? (
+                        {installingKeys.has(item.npm) ? (
                           <LoaderCircle className="mr-1.5 h-4 w-4 animate-spin" />
                         ) : isInstalled(item.name, item.type) ? (
                           "已安装"
@@ -963,10 +969,10 @@ export function PluginStorePage() {
                       onClick={() => installFromStore(detail)}
                       disabled={
                         isInstalled(detail.name, detail.type) ||
-                        installingKey === detail.npm
+                        installingKeys.has(detail.npm)
                       }
                     >
-                      {installingKey === detail.npm ? (
+                      {installingKeys.has(detail.npm) ? (
                         <LoaderCircle className="h-4 w-4 animate-spin" />
                       ) : isInstalled(detail.name, detail.type) ? (
                         "已安装"

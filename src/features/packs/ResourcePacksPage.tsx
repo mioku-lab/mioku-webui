@@ -53,7 +53,9 @@ export function ResourcePacksPage() {
   const [loadingPacks, setLoadingPacks] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [sourceDialogOpen, setSourceDialogOpen] = useState(false);
-  const [installingKey, setInstallingKey] = useState("");
+  const [installingKeys, setInstallingKeys] = useState<Set<string>>(
+    () => new Set(),
+  );
 
   const loadSources = useCallback(async () => {
     try {
@@ -177,7 +179,7 @@ export function ResourcePacksPage() {
 
   const install = async (pack: ResourcePack) => {
     const key = installedKey(pack);
-    setInstallingKey(key);
+    setInstallingKeys((prev) => new Set(prev).add(key));
     try {
       const res = await apiFetch<{
         ok: true;
@@ -199,7 +201,11 @@ export function ResourcePacksPage() {
     } catch {
       // apiFetch 已经提示错误
     } finally {
-      setInstallingKey("");
+      setInstallingKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
     }
   };
 
@@ -290,7 +296,7 @@ export function ResourcePacksPage() {
                 key={key}
                 pack={pack}
                 installed={installedKeys.has(key)}
-                installing={installingKey === key}
+                installing={installingKeys.has(key)}
                 onInstall={() => void install(pack)}
                 onUninstall={() => void uninstall(pack)}
               />
