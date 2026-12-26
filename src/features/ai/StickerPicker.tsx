@@ -19,30 +19,63 @@ export type StickerOption = {
   character: string;
   label: string;
   url: string;
+  folder: string;
+  selectionKey: string;
 };
 
 type StickerPickerProps = {
   options: StickerOption[];
-  folders: string[];
-  characters: string[];
-  stickers: string[];
+  characterFolders: string[];
+  selectionFolders: string[];
   disabled?: boolean;
   onReload: () => Promise<void>;
-  onImported: (character: string, stickerIds: string[]) => void;
-  onCharactersChange: (characters: string[]) => void;
-  onStickersChange: (stickers: string[]) => void;
+  onImported: (selectionKey: string) => void;
+  onSelectionFoldersChange: (folders: string[]) => void;
 };
+
+interface StickerGroup {
+  key: string;
+  label: string;
+  options: StickerOption[];
+  characters: string[];
+}
+
+function selectionKeyOf(option: StickerOption): string {
+  return option.selectionKey || option.folder || option.character;
+}
+
+function groupLabel(key: string): string {
+  const match = key.match(/^pack-(.+)-[0-9a-f]{8}$/);
+  return match ? `资源包 ${match[1]}` : key.replace(/\//g, " / ");
+}
+
+function buildGroups(options: StickerOption[]): StickerGroup[] {
+  const map = new Map<string, StickerGroup>();
+  for (const option of options) {
+    const key = selectionKeyOf(option);
+    let group = map.get(key);
+    if (!group) {
+      group = { key, label: groupLabel(key), options: [], characters: [] };
+      map.set(key, group);
+    }
+    group.options.push(option);
+    if (!group.characters.includes(option.character)) {
+      group.characters.push(option.character);
+    }
+  }
+  return Array.from(map.values()).sort((a, b) =>
+    a.label.localeCompare(b.label),
+  );
+}
 
 export function StickerPicker({
   options,
-  folders,
-  characters,
-  stickers,
+  characterFolders,
+  selectionFolders,
   disabled = false,
   onReload,
   onImported,
-  onCharactersChange,
-  onStickersChange,
+  onSelectionFoldersChange,
 }: StickerPickerProps) {
   const [query, setQuery] = useState("");
   const [newFolderOpen, setNewFolderOpen] = useState(false);
@@ -53,71 +86,47 @@ export function StickerPicker({
   const [busy, setBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const allCharacters = useMemo(
-    () =>
-      Array.from(
-        new Set([
-          ...folders,
-          ...options.map((item) => item.character),
-        ]),
-      ).sort(),
-    [folders, options],
+  const groups = useMemo(() => buildGroups(options), [options]);
+  const allKeys = useMemo(() => groups.map((group) => group.key), [groups]);
+  const enabledKeys = useMemo(
+    () => new Set(selectionFolders.length > 0 ? selectionFolders : allKeys),
+    [selectionFolders, allKeys],
   );
-  const enabledCharacters = useMemo(
-    () => new Set(characters.length > 0 ? characters : allCharacters),
-    [allCharacters, characters],
-  );
-  const selectedStickers = useMemo(() => {
-    const available = new Set(options.map((item) => item.id));
-    return new Set(
-      stickers.length > 0
-        ? stickers.filter((item) => available.has(item))
-        : available,
-    );
-  }, [options, stickers]);
-  const visibleOptions = useMemo(() => {
+  const visibleGroups = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
-    return options.filter((item) => {
-      if (!enabledCharacters.has(item.character)) return false;
-      if (!normalizedQuery) return true;
-      return `${item.character} ${item.label}`
+    if (!normalizedQuery) return groups;
+    return groups.filter((group) =>
+      [
+        group.label,
+        group.key,
+        ...group.characters,
+        ...group.options.map((option) => option.label),
+      ]
+        .join(" ")
         .toLowerCase()
-        .includes(normalizedQuery);
-    });
-  }, [enabledCharacters, options, query]);
-
-  const selectedVisibleCount = visibleOptions.filter((item) =>
-    selectedStickers.has(item.id),
+        .includes(normalizedQuery),
+    );
+  }, [groups, query]);
+  const selectedVisibleCount = visibleGroups.filter((group) =>
+    enabledKeys.has(group.key),
   ).length;
 
-  const toggleCharacter = (character: string) => {
-    const next = new Set(enabledCharacters);
-    if (next.has(character)) {
-      if (next.size === 1) return;
-      next.delete(character);
+  const toggleGroup = (key: string) => {
+    const current = new Set(allKeys.filter((item) => enabledKeys.has(item)));
+    if (current.has(key)) {
+      if (current.size === 1) return;
+      current.delete(key);
     } else {
-      next.add(character);
+      current.add(key);
     }
-    const ordered = allCharacters.filter((item) => next.has(item));
-    onCharactersChange(ordered.length === allCharacters.length ? [] : ordered);
-  };
-
-  const toggleSticker = (id: string) => {
-    const next = new Set(selectedStickers);
-    if (next.has(id)) {
-      if (next.size === 1) return;
-      next.delete(id);
-    } else {
-      next.add(id);
-    }
-    const ordered = options
-      .map((item) => item.id)
-      .filter((item) => next.has(item));
-    onStickersChange(ordered.length === options.length ? [] : ordered);
+    const ordered = allKeys.filter((item) => current.has(item));
+    onSelectionFoldersChange(
+      ordered.length === allKeys.length ? [] : ordered,
+    );
   };
 
   const openImport = () => {
-    setImportFolder(folders[0] ?? "");
+    setImportFolder(characterFolders[0] ?? "");
     setImportFiles([]);
     if (fileInputRef.current) fileInputRef.current.value = "";
     setImportOpen(true);
@@ -174,8 +183,8 @@ export function StickerPicker({
         error instanceof Error ? `导入失败：${error.message}` : "导入失败",
       );
     } finally {
-      if (uploadedIds.length > 0) onImported(character, uploadedIds);
       await onReload().catch(() => {});
+      if (uploadedIds.length > 0) onImported(`${character}/default`);
       setBusy(false);
     }
   };
@@ -184,7 +193,7 @@ export function StickerPicker({
     <Dialog
       open={importOpen}
       title="导入表情"
-      description="图片会放到所选角色文件夹的 default 子目录里，文件名作为表情标签。"
+      description="图片会放到所选角色文件夹的 default 子目录里，按整个文件夹启用。"
       onClose={() => {
         if (!busy) setImportOpen(false);
       }}
@@ -221,7 +230,7 @@ export function StickerPicker({
           onChange={(event) => setImportFolder(event.target.value)}
         />
         <datalist id="sticker-folder-options">
-          {folders.map((folder) => (
+          {characterFolders.map((folder) => (
             <option key={folder} value={folder} />
           ))}
         </datalist>
@@ -276,7 +285,7 @@ export function StickerPicker({
         </span>
       </div>
 
-      {options.length === 0 && folders.length === 0 ? (
+      {options.length === 0 && characterFolders.length === 0 ? (
         <div className="flex min-h-48 flex-col items-center justify-center border-y py-10 text-center">
           <Images className="h-8 w-8 text-muted-foreground" />
           <p className="mt-3 text-sm font-medium">目录中还没有表情包</p>
@@ -289,63 +298,12 @@ export function StickerPicker({
           className={cn("space-y-5", disabled && "pointer-events-none opacity-55")}
         >
           <section className="space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-semibold">角色范围</h3>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {characters.length === 0
-                    ? "全部角色"
-                    : `${characters.length} 个角色`}
-                </p>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={characters.length === 0}
-                onClick={() => onCharactersChange([])}
-              >
-                全部角色
-              </Button>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {allCharacters.map((character) => {
-                const selected = enabledCharacters.has(character);
-                const count = options.filter(
-                  (item) => item.character === character,
-                ).length;
-                return (
-                  <label
-                    key={character}
-                    className={cn(
-                      "flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors duration-150",
-                      selected
-                        ? "border-primary/50 bg-secondary text-foreground"
-                        : "border-border bg-card text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    <input
-                      className="form-checkbox"
-                      type="checkbox"
-                      checked={selected}
-                      onChange={() => toggleCharacter(character)}
-                    />
-                    <span className="font-medium">{character}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {count}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          </section>
-
-          <section className="space-y-3 border-t pt-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h3 className="text-sm font-semibold">可发送表情</h3>
+                <h3 className="text-sm font-semibold">可发送表情资源包</h3>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  当前范围已选 {selectedVisibleCount} / {visibleOptions.length}
+                  当前范围已选 {selectedVisibleCount} / {visibleGroups.length}{" "}
+                  个文件夹，一个文件夹即一个勾选单位
                 </p>
               </div>
               <div className="flex gap-2">
@@ -355,33 +313,34 @@ export function StickerPicker({
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     className="pl-9"
-                    placeholder="搜索角色或标签"
+                    placeholder="搜索资源包或角色"
                   />
                 </div>
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => onStickersChange([])}
-                  disabled={stickers.length === 0}
+                  onClick={() => onSelectionFoldersChange([])}
+                  disabled={selectionFolders.length === 0}
                 >
                   全部使用
                 </Button>
               </div>
             </div>
 
-            {visibleOptions.length === 0 ? (
+            {visibleGroups.length === 0 ? (
               <div className="border-y py-10 text-center text-sm text-muted-foreground">
-                {options.length === 0
+                {groups.length === 0
                   ? "文件夹里还没有表情，先导入几张"
                   : "没有匹配的表情包"}
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-                {visibleOptions.map((item) => {
-                  const selected = selectedStickers.has(item.id);
+                {visibleGroups.map((group) => {
+                  const selected = enabledKeys.has(group.key);
+                  const preview = group.options[0];
                   return (
                     <button
-                      key={item.id}
+                      key={group.key}
                       type="button"
                       aria-pressed={selected}
                       className={cn(
@@ -390,15 +349,21 @@ export function StickerPicker({
                           ? "border-primary/60 shadow-sm"
                           : "border-border hover:border-primary/35",
                       )}
-                      onClick={() => toggleSticker(item.id)}
+                      onClick={() => toggleGroup(group.key)}
                     >
                       <div className="relative aspect-square overflow-hidden bg-muted">
-                        <img
-                          src={item.url}
-                          alt={item.label}
-                          loading="lazy"
-                          className="h-full w-full object-contain"
-                        />
+                        {preview ? (
+                          <img
+                            src={preview.url}
+                            alt={group.label}
+                            loading="lazy"
+                            className="h-full w-full object-contain"
+                          />
+                        ) : (
+                          <div className="flex h-full items-center justify-center">
+                            <Images className="h-8 w-8 text-muted-foreground/40" />
+                          </div>
+                        )}
                         <span
                           className={cn(
                             "absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-md border shadow-sm",
@@ -409,16 +374,22 @@ export function StickerPicker({
                         >
                           <Check className="h-4 w-4" />
                         </span>
+                        <span className="absolute bottom-2 left-2 rounded bg-black/60 px-1.5 py-0.5 text-[11px] text-white">
+                          {group.options.length} 张
+                        </span>
                       </div>
                       <div className="min-w-0 border-t px-3 py-2.5">
                         <p
                           className="truncate text-xs font-medium"
-                          title={item.label}
+                          title={group.label}
                         >
-                          {item.label}
+                          {group.label}
                         </p>
-                        <p className="mt-1 truncate text-[11px] text-muted-foreground">
-                          {item.character}
+                        <p
+                          className="mt-1 truncate text-[11px] text-muted-foreground"
+                          title={group.characters.join("、")}
+                        >
+                          {group.characters.join("、")}
                         </p>
                       </div>
                     </button>

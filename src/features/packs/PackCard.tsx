@@ -4,6 +4,7 @@ import {
   Download,
   LoaderCircle,
   Package,
+  RefreshCw,
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,13 +14,14 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import type { ResourcePack } from "./types";
+import type { InstalledPack, ResourcePack } from "./types";
 
 interface PackCardProps {
   pack: ResourcePack;
-  installed: boolean;
+  installed?: InstalledPack;
   installing: boolean;
   onInstall: () => void;
+  onUpdate: () => void;
   onUninstall: () => void;
 }
 
@@ -28,10 +30,15 @@ export function PackCard({
   installed,
   installing,
   onInstall,
+  onUpdate,
   onUninstall,
 }: PackCardProps) {
   const [avatarFailed, setAvatarFailed] = useState(false);
   const hasAvatar = Boolean(pack.avatar) && !avatarFailed;
+  const installedSame = Boolean(
+    installed && installed.version === pack.version,
+  );
+  const hasUpdate = Boolean(installed && !installedSame);
 
   return (
     <Card className="flex flex-col">
@@ -57,13 +64,19 @@ export function PackCard({
               <CardTitle className="truncate text-base">
                 {pack.title}
               </CardTitle>
-              {installed && (
+              {installedSame && (
                 <Check
                   className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
                   aria-label="已下载"
                 />
               )}
             </div>
+            {installed && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                已安装 v{installed.version}
+                {hasUpdate ? `，可更新到 v${pack.version}` : ""}
+              </p>
+            )}
           </div>
           {installed && (
             <button
@@ -86,16 +99,21 @@ export function PackCard({
 
         <Button
           className="mt-auto w-full"
-          variant={installed ? "outline" : "default"}
-          onClick={onInstall}
-          disabled={installed || installing}
+          variant={installedSame ? "outline" : "default"}
+          onClick={hasUpdate ? onUpdate : onInstall}
+          disabled={installedSame || installing}
         >
           {installing ? (
             <>
               <LoaderCircle className="mr-1.5 h-4 w-4 animate-spin" />
-              下载中
+              {hasUpdate ? "更新中" : "下载中"}
             </>
-          ) : installed ? (
+          ) : hasUpdate ? (
+            <>
+              <RefreshCw className="mr-1.5 h-4 w-4" />
+              更新到 v{pack.version}
+            </>
+          ) : installedSame ? (
             <>
               <Check className="mr-1.5 h-4 w-4" />
               已下载

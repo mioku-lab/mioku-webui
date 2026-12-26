@@ -163,6 +163,16 @@ type PersonalizationConfig = {
     enabled: boolean;
     characters: string[];
     stickers: string[];
+    folders: string[];
+    autoSend: {
+      enabled: boolean;
+      probability: number;
+      cooldownMs: number;
+      delayMs: number;
+      minChars: number;
+      intentGate: boolean;
+      modelAnalysis: boolean;
+    };
   };
   expression: {
     enabled: boolean;
@@ -313,6 +323,45 @@ const emptySettingsConfig: SettingsConfig = {
   },
 };
 
+function stickerSelectionKey(option: StickerOption): string {
+  return option.selectionKey || option.folder || option.character;
+}
+
+function normalizeLegacyStickerId(value: string): string {
+  return value
+    .replace(/\\/g, "/")
+    .replace(/^\/+/, "")
+    .replace(/^(?:data\/chat\/)?meme\//i, "");
+}
+
+function deriveEmojiFolders(
+  options: StickerOption[],
+  characters: string[],
+  stickers: string[],
+): string[] | undefined {
+  const allKeys = Array.from(new Set(options.map(stickerSelectionKey)));
+  if (allKeys.length === 0) return [];
+  if (characters.length === 0 && stickers.length === 0) return [];
+
+  const characterSet = new Set(characters.map((item) => item.toLowerCase()));
+  const stickerSet = new Set(stickers.map(normalizeLegacyStickerId));
+  const selected = options.filter((option) => {
+    if (
+      characters.length > 0 &&
+      !characterSet.has(option.character.toLowerCase())
+    ) {
+      return false;
+    }
+    if (stickers.length > 0 && !stickerSet.has(option.id)) return false;
+    return true;
+  });
+  const selectedKeys = new Set(selected.map(stickerSelectionKey));
+  if (selectedKeys.size === 0) return undefined;
+  return selectedKeys.size >= allKeys.length
+    ? []
+    : allKeys.filter((key) => selectedKeys.has(key));
+}
+
 const emptyPersonalizationConfig: PersonalizationConfig = {
   persona: "",
   replyStyleTheme: "",
@@ -356,6 +405,16 @@ const emptyPersonalizationConfig: PersonalizationConfig = {
     enabled: false,
     characters: [],
     stickers: [],
+    folders: [],
+    autoSend: {
+      enabled: true,
+      probability: 0.2,
+      cooldownMs: 20_000,
+      delayMs: 5_000,
+      minChars: 3,
+      intentGate: true,
+      modelAnalysis: true,
+    },
   },
   expression: {
     enabled: true,
@@ -544,6 +603,7 @@ function sanitizePersonalizationForSave(
       ...personalization.emoji,
       characters: compactLineArray(personalization.emoji.characters),
       stickers: compactLineArray(personalization.emoji.stickers),
+      folders: compactLineArray(personalization.emoji.folders),
     },
   };
 }
@@ -597,8 +657,35 @@ export function AIConfigPage() {
         data: [],
       })),
     ]);
-    setStickerOptions(stickersRes.data || []);
+    const optionsData = stickersRes.data || [];
+    setStickerOptions(optionsData);
     setMemeFolders(foldersRes.data || []);
+    if (optionsData.length > 0) {
+      setPersonalization((prev) => {
+        if (prev.emoji.folders.length > 0) return prev;
+        if (
+          prev.emoji.characters.length === 0 &&
+          prev.emoji.stickers.length === 0
+        ) {
+          return prev;
+        }
+        const derived = deriveEmojiFolders(
+          optionsData,
+          prev.emoji.characters,
+          prev.emoji.stickers,
+        );
+        if (derived === undefined) return prev;
+        return {
+          ...prev,
+          emoji: {
+            ...prev.emoji,
+            folders: derived,
+            characters: [],
+            stickers: [],
+          },
+        };
+      });
+    }
   }, []);
 
   const load = async (options: { silent?: boolean } = {}) => {
@@ -652,6 +739,28 @@ export function AIConfigPage() {
       };
       const nextThemes = themesRes.data || EMPTY_THEME_CATALOG;
       const rawPersonalization = personalizationRes.data || {};
+      const stickerOptionsData = stickersRes.data || [];
+      const rawEmoji = rawPersonalization.emoji || {};
+      const rawFolders = compactLineArray(rawEmoji.folders);
+      const legacyCharacters = compactLineArray(rawEmoji.characters);
+      const legacyStickers = compactLineArray(rawEmoji.stickers);
+      const hasStickerOptions = stickerOptionsData.length > 0;
+      const hasLegacySelection =
+        legacyCharacters.length > 0 || legacyStickers.length > 0;
+      const derivedFolders =
+        hasStickerOptions && hasLegacySelection
+          ? deriveEmojiFolders(
+              stickerOptionsData,
+              legacyCharacters,
+              legacyStickers,
+            )
+          : undefined;
+      const keepLegacySelection =
+        !rawFolders.length &&
+        hasLegacySelection &&
+        (!hasStickerOptions || derivedFolders === undefined);
+      const emojiFolders =
+        rawFolders.length > 0 ? rawFolders : (derivedFolders ?? []);
       const replyTheme = nextThemes.reply.find(
         (theme) =>
           theme.id === String(rawPersonalization.replyStyleTheme || "").trim(),
@@ -715,9 +824,14 @@ export function AIConfigPage() {
         },
         emoji: {
           ...emptyPersonalizationConfig.emoji,
-          ...(rawPersonalization.emoji || {}),
-          characters: compactLineArray(rawPersonalization.emoji?.characters),
-          stickers: compactLineArray(rawPersonalization.emoji?.stickers),
+          ...rawEmoji,
+          folders: emojiFolders,
+          characters: keepLegacySelection ? legacyCharacters : [],
+          stickers: keepLegacySelection ? legacyStickers : [],
+          autoSend: {
+            ...emptyPersonalizationConfig.emoji.autoSend,
+            ...(rawEmoji.autoSend || {}),
+          },
         },
         expression: {
           ...emptyPersonalizationConfig.expression,
@@ -768,7 +882,7 @@ export function AIConfigPage() {
         tools: skillsRes.data?.tools || [],
       });
       setGroupOptions(groupsRes.data || []);
-      setStickerOptions(stickersRes.data || []);
+      setStickerOptions(stickerOptionsData);
       setMemeFolders(foldersRes.data || []);
       const nextMemory: MemoryConfig = {
         ...emptyMemoryConfig,
@@ -2507,6 +2621,18 @@ export function AIConfigPage() {
     </div>
   );
 
+  const updateEmojiAutoSend = (
+    patch: Partial<PersonalizationConfig["emoji"]["autoSend"]>,
+  ) => {
+    setPersonalization((prev) => ({
+      ...prev,
+      emoji: {
+        ...prev.emoji,
+        autoSend: { ...prev.emoji.autoSend, ...patch },
+      },
+    }));
+  };
+
   const renderStickerTab = () => (
     <Card>
       <CardHeader className="border-b">
@@ -2514,7 +2640,7 @@ export function AIConfigPage() {
           <div>
             <CardTitle>表情包管理</CardTitle>
             <CardDescription className="mt-1">
-              选择文字模型可用于匹配的本地表情标签
+              按资源包文件夹勾选可用于聊天和自动发送的表情
             </CardDescription>
           </div>
           <div className="flex items-center gap-3">
@@ -2545,50 +2671,104 @@ export function AIConfigPage() {
         </div>
         <StickerPicker
           options={stickerOptions}
-          folders={memeFolders}
-          characters={personalization.emoji.characters}
-          stickers={personalization.emoji.stickers}
+          characterFolders={memeFolders}
+          selectionFolders={personalization.emoji.folders}
           disabled={!personalization.emoji.enabled}
           onReload={loadStickerLibrary}
-          onImported={(character, stickerIds) =>
+          onImported={(selectionKey) =>
             setPersonalization((prev) => {
-              const characters = prev.emoji.characters;
-              const stickers = prev.emoji.stickers;
+              if (prev.emoji.folders.length === 0) {
+                return {
+                  ...prev,
+                  emoji: { ...prev.emoji, characters: [], stickers: [] },
+                };
+              }
+              if (prev.emoji.folders.includes(selectionKey)) return prev;
               return {
                 ...prev,
                 emoji: {
                   ...prev.emoji,
-                  characters:
-                    characters.length === 0 ||
-                    characters.includes(character)
-                      ? characters
-                      : [...characters, character],
-                  stickers:
-                    stickers.length === 0
-                      ? stickers
-                      : [
-                          ...stickers,
-                          ...stickerIds.filter(
-                            (stickerId) => !stickers.includes(stickerId),
-                          ),
-                        ],
+                  folders: [...prev.emoji.folders, selectionKey],
+                  characters: [],
+                  stickers: [],
                 },
               };
             })
           }
-          onCharactersChange={(characters) =>
+          onSelectionFoldersChange={(folders) =>
             setPersonalization((prev) => ({
               ...prev,
-              emoji: { ...prev.emoji, characters },
-            }))
-          }
-          onStickersChange={(stickers) =>
-            setPersonalization((prev) => ({
-              ...prev,
-              emoji: { ...prev.emoji, stickers },
+              emoji: {
+                ...prev.emoji,
+                folders,
+                characters: [],
+                stickers: [],
+              },
             }))
           }
         />
+        <div className="space-y-4 rounded-md border p-4">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <div className="text-sm font-medium">回复后自动补表情</div>
+              <div className="mt-1 text-xs text-muted-foreground">
+                回复完成后按概率补一张表情包；新消息会取消待发送任务
+              </div>
+            </div>
+            <Switch
+              checked={personalization.emoji.autoSend.enabled}
+              onCheckedChange={(checked) =>
+                updateEmojiAutoSend({ enabled: checked })
+              }
+            />
+          </div>
+          <div className="grid gap-4 md:grid-cols-3">
+            <NumberField
+              label="触发概率"
+              hint="0 到 1"
+              step="0.05"
+              value={personalization.emoji.autoSend.probability}
+              onChange={(value) => updateEmojiAutoSend({ probability: value })}
+            />
+            <NumberField
+              label="会话冷却（秒）"
+              value={personalization.emoji.autoSend.cooldownMs}
+              msToSec
+              onChange={(value) => updateEmojiAutoSend({ cooldownMs: value })}
+            />
+            <NumberField
+              label="延迟发送（秒）"
+              value={personalization.emoji.autoSend.delayMs}
+              msToSec
+              onChange={(value) => updateEmojiAutoSend({ delayMs: value })}
+            />
+            <NumberField
+              label="最短回复字数"
+              value={personalization.emoji.autoSend.minChars}
+              onChange={(value) => updateEmojiAutoSend({ minChars: value })}
+            />
+          </div>
+          <div className="flex flex-wrap gap-6">
+            <label className="flex items-center gap-2 text-sm">
+              <Switch
+                checked={personalization.emoji.autoSend.intentGate}
+                onCheckedChange={(checked) =>
+                  updateEmojiAutoSend({ intentGate: checked })
+                }
+              />
+              意图门控
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <Switch
+                checked={personalization.emoji.autoSend.modelAnalysis}
+                onCheckedChange={(checked) =>
+                  updateEmojiAutoSend({ modelAnalysis: checked })
+                }
+              />
+              轻量模型分析语境
+            </label>
+          </div>
+        </div>
       </CardContent>
     </Card>
   );

@@ -31,13 +31,12 @@ const kindOptions: Array<{ key: KindFilter; label: string }> = [
   { key: "sticker", label: "表情包" },
 ];
 
-function installedKey(pack: {
+function packKey(pack: {
   sourceId: string;
   kind: PackKind;
   id: string;
-  version: string;
 }): string {
-  return `${pack.sourceId}|${pack.kind}|${pack.id}|${pack.version}`;
+  return `${pack.sourceId}|${pack.kind}|${pack.id}`;
 }
 
 export function ResourcePacksPage() {
@@ -161,10 +160,17 @@ export function ResourcePacksPage() {
     setRightContent,
   ]);
 
-  const installedKeys = useMemo(
-    () => new Set(installed.map((pack) => installedKey(pack))),
-    [installed],
-  );
+  const installedByPack = useMemo(() => {
+    const latest = new Map<string, InstalledPack>();
+    for (const pack of installed) {
+      const key = packKey(pack);
+      const current = latest.get(key);
+      if (!current || pack.installedAt > current.installedAt) {
+        latest.set(key, pack);
+      }
+    }
+    return latest;
+  }, [installed]);
   const query = searchInput.trim().toLowerCase();
   const filteredPacks = useMemo(() => {
     return catalog.packs.filter((pack) => {
@@ -177,8 +183,8 @@ export function ResourcePacksPage() {
     });
   }, [catalog.packs, kindFilter, query]);
 
-  const install = async (pack: ResourcePack) => {
-    const key = installedKey(pack);
+  const install = async (pack: ResourcePack, updating = false) => {
+    const key = packKey(pack);
     setInstallingKeys((prev) => new Set(prev).add(key));
     try {
       const res = await apiFetch<{
@@ -196,7 +202,9 @@ export function ResourcePacksPage() {
       toast.success(
         res.data.alreadyInstalled
           ? `${pack.title} 已经下载过了`
-          : `已下载 ${pack.title}`,
+          : updating
+            ? `已更新 ${pack.title}`
+            : `已下载 ${pack.title}`,
       );
     } catch {
       // apiFetch 已经提示错误
@@ -209,10 +217,10 @@ export function ResourcePacksPage() {
     }
   };
 
-  const uninstall = async (pack: ResourcePack) => {
+  const uninstall = async (pack: ResourcePack, installedPack: InstalledPack) => {
     const ok = await confirm({
       title: "删除已下载的资源包",
-      message: `确认删除 ${pack.title} v${pack.version}？`,
+      message: `确认删除 ${pack.title} v${installedPack.version}？`,
       confirmText: "删除",
       cancelText: "取消",
       variant: "danger",
@@ -225,7 +233,7 @@ export function ResourcePacksPage() {
           sourceId: pack.sourceId,
           kind: pack.kind,
           id: pack.id,
-          version: pack.version,
+          version: installedPack.version,
         }),
       });
       await loadInstalled();
@@ -290,15 +298,19 @@ export function ResourcePacksPage() {
       ) : filteredPacks.length > 0 ? (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {filteredPacks.map((pack) => {
-            const key = installedKey(pack);
+            const key = packKey(pack);
+            const installedPack = installedByPack.get(key);
             return (
               <PackCard
                 key={key}
                 pack={pack}
-                installed={installedKeys.has(key)}
+                installed={installedPack}
                 installing={installingKeys.has(key)}
                 onInstall={() => void install(pack)}
-                onUninstall={() => void uninstall(pack)}
+                onUpdate={() => void install(pack, true)}
+                onUninstall={() =>
+                  installedPack && void uninstall(pack, installedPack)
+                }
               />
             );
           })}
