@@ -119,6 +119,18 @@ type SettingsConfig = {
     baseDelayMs: number;
     maxDelayMs: number;
   };
+  proactive: {
+    enabled: boolean;
+    groups: string[];
+    minIdleMinutes: number;
+    maxIdleMinutes: number;
+    quietHours: string;
+    maxUnanswered: number;
+  };
+  ambient: {
+    enabled: boolean;
+    groups: string[];
+  };
 };
 
 type EmotionConfig = {
@@ -321,6 +333,18 @@ const emptySettingsConfig: SettingsConfig = {
     baseDelayMs: 30000,
     maxDelayMs: 300000,
   },
+  proactive: {
+    enabled: false,
+    groups: [],
+    minIdleMinutes: 60,
+    maxIdleMinutes: 180,
+    quietHours: "23:00-08:00",
+    maxUnanswered: 1,
+  },
+  ambient: {
+    enabled: false,
+    groups: [],
+  },
 };
 
 function stickerSelectionKey(option: StickerOption): string {
@@ -484,6 +508,12 @@ function clampInt(
 function sanitizeSettingsForSave(settings: SettingsConfig): SettingsConfig {
   const { imageAnalysisBlacklistUsers: _legacy, ...nextSettings } =
     settings as SettingsConfig & { imageAnalysisBlacklistUsers?: string[] };
+  const proactiveMinIdle = clampInt(
+    nextSettings.proactive?.minIdleMinutes,
+    5,
+    1440,
+    60,
+  );
   return {
     ...nextSettings,
     nicknames: compactLineArray(nextSettings.nicknames),
@@ -492,6 +522,26 @@ function sanitizeSettingsForSave(settings: SettingsConfig): SettingsConfig {
     mediaAnalysisBlacklistUsers: compactLineArray(
       nextSettings.mediaAnalysisBlacklistUsers,
     ),
+    proactive: {
+      enabled: Boolean(nextSettings.proactive?.enabled),
+      groups: compactLineArray(nextSettings.proactive?.groups),
+      minIdleMinutes: proactiveMinIdle,
+      maxIdleMinutes: Math.max(
+        proactiveMinIdle,
+        clampInt(nextSettings.proactive?.maxIdleMinutes, 5, 10080, 180),
+      ),
+      quietHours: String(nextSettings.proactive?.quietHours ?? ""),
+      maxUnanswered: clampInt(
+        nextSettings.proactive?.maxUnanswered,
+        1,
+        5,
+        1,
+      ),
+    },
+    ambient: {
+      enabled: Boolean(nextSettings.ambient?.enabled),
+      groups: compactLineArray(nextSettings.ambient?.groups),
+    },
     webReader: {
       ...nextSettings.webReader,
       allowedContentTypes: compactLineArray(
@@ -890,6 +940,14 @@ export function AIConfigPage() {
         dynamicDelay: {
           ...emptySettingsConfig.dynamicDelay,
           ...(settingsRes.data?.dynamicDelay || {}),
+        },
+        proactive: {
+          ...emptySettingsConfig.proactive,
+          ...(settingsRes.data?.proactive || {}),
+        },
+        ambient: {
+          ...emptySettingsConfig.ambient,
+          ...(settingsRes.data?.ambient || {}),
         },
       };
 
@@ -1811,6 +1869,125 @@ export function AIConfigPage() {
                 }}
               />
             </Field>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {mode === "runtime" ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>群聊主动互动</CardTitle>
+            <CardDescription>
+              两种能力都默认关闭；未指定群聊时由全局开关决定，指定群聊后仅这些群生效。
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            <ToggleField
+              title="群聊主动消息 · 全局开启"
+              description="未指定群聊时对所有群生效；群里安静一段时间后，根据真实聊天内容决定是否主动开口"
+              checked={settings.proactive.enabled}
+              onChange={(checked) =>
+                updateSettings("proactive", {
+                  ...settings.proactive,
+                  enabled: checked,
+                })
+              }
+            />
+            <DatasourceMultiSelectField
+              id="ai-proactive-groups"
+              label="指定生效群聊"
+              description="选择后仅这些群生效，无需打开全局开关；留空则按全局开关决定"
+              placeholder="未指定，按全局开关"
+              source="qq_groups"
+              options={groupOptions}
+              value={settings.proactive.groups}
+              onChange={(value) =>
+                updateSettings("proactive", {
+                  ...settings.proactive,
+                  groups: value,
+                })
+              }
+            />
+            <div className="grid gap-4 md:grid-cols-2">
+              <NumberField
+                label="最短静默 (分钟)"
+                hint="群里安静至少这么久才考虑主动开口"
+                value={settings.proactive.minIdleMinutes}
+                onChange={(value) =>
+                  updateSettings("proactive", {
+                    ...settings.proactive,
+                    minIdleMinutes: value,
+                    maxIdleMinutes: Math.max(
+                      value,
+                      settings.proactive.maxIdleMinutes,
+                    ),
+                  })
+                }
+              />
+              <NumberField
+                label="最长静默 (分钟)"
+                hint="静默到这个时间附近再重新评估，期间随机取时机"
+                value={settings.proactive.maxIdleMinutes}
+                onChange={(value) =>
+                  updateSettings("proactive", {
+                    ...settings.proactive,
+                    maxIdleMinutes: Math.max(
+                      settings.proactive.minIdleMinutes,
+                      value,
+                    ),
+                  })
+                }
+              />
+              <NumberField
+                label="连续未回应上限"
+                hint="连续主动开口后没人说话达到上限就暂停，等下一次人类活动再恢复"
+                value={settings.proactive.maxUnanswered}
+                onChange={(value) =>
+                  updateSettings("proactive", {
+                    ...settings.proactive,
+                    maxUnanswered: Math.min(5, Math.max(1, value)),
+                  })
+                }
+              />
+              <Field label="免打扰时段" hint="格式 HH:MM-HH:MM，支持跨午夜；留空表示不限制">
+                <Input
+                  value={settings.proactive.quietHours}
+                  onChange={(event) =>
+                    updateSettings("proactive", {
+                      ...settings.proactive,
+                      quietHours: event.target.value,
+                    })
+                  }
+                  placeholder="23:00-08:00"
+                />
+              </Field>
+            </div>
+            <ToggleField
+              title="非唤醒消息接话 · 全局开启"
+              description="未指定群聊时对所有群生效；没有 @ 或引用机器人时，等群聊落定后判断是否自然插话，模型可以只选择不回复"
+              checked={settings.ambient.enabled}
+              onChange={(checked) =>
+                updateSettings("ambient", {
+                  ...settings.ambient,
+                  enabled: checked,
+                })
+              }
+            />
+            <DatasourceMultiSelectField
+              id="ai-ambient-groups"
+              label="指定生效群聊"
+              description="选择后仅这些群生效，无需打开全局开关；留空则按全局开关决定"
+              placeholder="未指定，按全局开关"
+              source="qq_groups"
+              options={groupOptions}
+              value={settings.ambient.groups}
+              onChange={(value) =>
+                updateSettings("ambient", {
+                  ...settings.ambient,
+                  groups: value,
+                })
+              }
+            />
           </CardContent>
         </Card>
       ) : null}
