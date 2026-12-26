@@ -334,6 +334,13 @@ function normalizeLegacyStickerId(value: string): string {
     .replace(/^(?:data\/chat\/)?meme\//i, "");
 }
 
+function selectionKeyFromStickerId(value: string): string {
+  const id = normalizeLegacyStickerId(value);
+  const folder = id.split("/").slice(0, -1).join("/");
+  const packFolder = folder.split("/").pop() ?? "";
+  return packFolder.startsWith("pack-") ? packFolder : folder;
+}
+
 function deriveEmojiFolders(
   options: StickerOption[],
   characters: string[],
@@ -344,22 +351,38 @@ function deriveEmojiFolders(
   if (characters.length === 0 && stickers.length === 0) return [];
 
   const characterSet = new Set(characters.map((item) => item.toLowerCase()));
-  const stickerSet = new Set(stickers.map(normalizeLegacyStickerId));
-  const selected = options.filter((option) => {
-    if (
-      characters.length > 0 &&
-      !characterSet.has(option.character.toLowerCase())
-    ) {
-      return false;
+  const selectedKeys = new Set<string>();
+  if (stickers.length > 0) {
+    const stickerSet = new Set(stickers.map(normalizeLegacyStickerId));
+    for (const raw of stickers) {
+      const id = normalizeLegacyStickerId(raw);
+      if (characters.length > 0) {
+        const character = id.split("/")[0] ?? "";
+        if (!characterSet.has(character.toLowerCase())) continue;
+      }
+      const key = selectionKeyFromStickerId(id);
+      if (key) selectedKeys.add(key);
     }
-    if (stickers.length > 0 && !stickerSet.has(option.id)) return false;
-    return true;
-  });
-  const selectedKeys = new Set(selected.map(stickerSelectionKey));
-  if (selectedKeys.size === 0) return undefined;
-  return selectedKeys.size >= allKeys.length
-    ? []
-    : allKeys.filter((key) => selectedKeys.has(key));
+    for (const option of options) {
+      if (!stickerSet.has(option.id)) continue;
+      if (
+        characters.length > 0 &&
+        !characterSet.has(option.character.toLowerCase())
+      ) {
+        continue;
+      }
+      selectedKeys.add(stickerSelectionKey(option));
+    }
+  } else {
+    for (const option of options) {
+      if (characterSet.has(option.character.toLowerCase())) {
+        selectedKeys.add(stickerSelectionKey(option));
+      }
+    }
+  }
+  const matchedKeys = allKeys.filter((key) => selectedKeys.has(key));
+  if (matchedKeys.length === 0) return undefined;
+  return matchedKeys.length >= allKeys.length ? [] : matchedKeys;
 }
 
 const emptyPersonalizationConfig: PersonalizationConfig = {
