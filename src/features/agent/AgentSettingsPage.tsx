@@ -79,6 +79,10 @@ type AgentMemory = {
   toolEnabled: boolean;
   indexSessions: boolean;
   groupLookupEnabled: boolean;
+  groupInjectEnabled: boolean;
+  groupInjectGroups: number;
+  groupInjectMaxChars: number;
+  groupInjectTimeoutMs: number;
   cacheTtlMs: number;
 };
 
@@ -88,6 +92,7 @@ type AgentSettings = {
   stream: boolean;
   enableMarkdownScreenshot: boolean;
   compaction: { enabled: boolean; keepRecentMessages: number };
+  session: { idleArchiveMinutes: number };
   bash: { enabled: boolean; timeoutMs: number; approvalTimeoutMs: number };
   dataCollection: { enabled: boolean };
   debug: boolean;
@@ -116,6 +121,10 @@ const emptyMemory: AgentMemory = {
   toolEnabled: true,
   indexSessions: true,
   groupLookupEnabled: true,
+  groupInjectEnabled: true,
+  groupInjectGroups: 5,
+  groupInjectMaxChars: 600,
+  groupInjectTimeoutMs: 800,
   cacheTtlMs: 90000,
 };
 
@@ -125,6 +134,7 @@ const emptySettings: AgentSettings = {
   stream: true,
   enableMarkdownScreenshot: true,
   compaction: { enabled: true, keepRecentMessages: 20 },
+  session: { idleArchiveMinutes: 30 },
   bash: { enabled: true, timeoutMs: 120000, approvalTimeoutMs: 300000 },
   dataCollection: { enabled: true },
   debug: false,
@@ -290,6 +300,10 @@ export function AgentSettingsPage() {
           compaction: {
             ...emptySettings.compaction,
             ...(settingsRes.data?.compaction ?? {}),
+          },
+          session: {
+            ...emptySettings.session,
+            ...(settingsRes.data?.session ?? {}),
           },
           bash: { ...emptySettings.bash, ...(settingsRes.data?.bash ?? {}) },
           dataCollection: {
@@ -631,10 +645,45 @@ function MemoryTab({
             onChange={(checked) => update("indexSessions", checked)}
           />
           <ToggleField
-            label="允许查询群聊资料"
-            hint=""
+            label="允许读取群聊记忆"
+            hint="关闭后既不自动注入，recall 工具也查不到群聊"
             checked={memory.groupLookupEnabled}
             onChange={(checked) => update("groupLookupEnabled", checked)}
+          />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>群聊记忆</CardTitle>
+          <CardDescription>
+            连接 chat 插件的群聊记忆：每轮自动检索最近活跃的群，模型也可以用
+            recall 工具主动搜索
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 md:grid-cols-2">
+          <ToggleField
+            label="每轮自动注入群聊记忆"
+            hint="按本轮内容检索，命中才注入"
+            checked={memory.groupInjectEnabled}
+            onChange={(checked) => update("groupInjectEnabled", checked)}
+          />
+          <Num
+            label="每轮最多检索群数"
+            hint="只检索最近活跃且已有记忆的群"
+            value={memory.groupInjectGroups}
+            onChange={(value) => update("groupInjectGroups", value)}
+          />
+          <Num
+            label="群聊注入字符上限"
+            value={memory.groupInjectMaxChars}
+            onChange={(value) => update("groupInjectMaxChars", value)}
+          />
+          <Num
+            label="群聊检索超时（毫秒）"
+            hint="超时就不注入，避免拖慢回复"
+            value={memory.groupInjectTimeoutMs}
+            onChange={(value) => update("groupInjectTimeoutMs", value)}
           />
         </CardContent>
       </Card>
@@ -832,6 +881,33 @@ function RuntimeTab({
             checked={settings.debug}
             onChange={(checked) => patch({ debug: checked })}
           />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>会话</CardTitle>
+          <CardDescription>
+            当前会话闲置太久会自动归档，下次聊天开启一个全新会话；旧会话仍可通过回顾工具查看。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 md:grid-cols-3">
+          <Field
+            label="闲置自动归档（分钟）"
+            hint="默认 30 分钟；0 表示关闭"
+          >
+            <NumberInput
+              min={0}
+              value={settings.session.idleArchiveMinutes}
+              onValueChange={(value) => {
+                if (value !== null) {
+                  patch({
+                    session: { ...settings.session, idleArchiveMinutes: value },
+                  });
+                }
+              }}
+            />
+          </Field>
         </CardContent>
       </Card>
 
