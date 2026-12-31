@@ -217,6 +217,8 @@ type MemoryConfig = {
   profileEnabled: boolean;
   profileUpdateEvery: number;
   recallToolsEnabled: boolean;
+  writeToolsEnabled: boolean;
+  userMemoryEnabled: boolean;
   recallToolBudget: number;
   contextLookbackDays: number;
   cacheTtlMs: number;
@@ -244,6 +246,8 @@ const emptyMemoryConfig: MemoryConfig = {
   profileEnabled: true,
   profileUpdateEvery: 40,
   recallToolsEnabled: true,
+  writeToolsEnabled: true,
+  userMemoryEnabled: true,
   recallToolBudget: 3,
   contextLookbackDays: 30,
   cacheTtlMs: 90000,
@@ -2629,8 +2633,8 @@ export function AIConfigPage() {
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2">
           <ToggleField
-            title="启用群聊记忆"
-            description=""
+            title="启用长期记忆"
+            description="群聊/私聊的抽取、注入与模型工具总开关"
             checked={memory.enabled}
             onChange={(checked) => updateMemory("enabled", checked)}
           />
@@ -2760,13 +2764,25 @@ export function AIConfigPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>资料查找</CardTitle>
+          <CardTitle>记忆工具</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4 md:grid-cols-2">
           <ToggleField
             title="允许模型主动查资料"
             checked={memory.recallToolsEnabled}
             onChange={(checked) => updateMemory("recallToolsEnabled", checked)}
+          />
+          <ToggleField
+            title="允许模型主动记忆/修改/遗忘"
+            description="模型可以通过 memory 工具维护群记忆和当前用户的长期记忆"
+            checked={memory.writeToolsEnabled}
+            onChange={(checked) => updateMemory("writeToolsEnabled", checked)}
+          />
+          <ToggleField
+            title="使用跨插件用户记忆"
+            description="群聊和私聊会读取/写入 agent 插件的用户长期记忆；未安装 agent 时使用本插件存储"
+            checked={memory.userMemoryEnabled}
+            onChange={(checked) => updateMemory("userMemoryEnabled", checked)}
           />
           <NumberField
             label="每轮工具调用上限"
