@@ -41,6 +41,7 @@ import { DatasourceMultiSelectField } from "@/features/mioku/DatasourceMultiSele
 import type { DatasourceOption } from "@/features/plugin-config/datasource-utils";
 import { StickerPicker, type StickerOption } from "@/features/ai/StickerPicker";
 import { ProvidersModelsTab } from "@/features/ai/ProvidersModelsTab";
+import { MemoryTransferCard } from "@/features/ai/MemoryTransferCard";
 import { ThemePackSection } from "@/features/ai/ThemePackSection";
 import {
   EMPTY_THEME_CATALOG,
@@ -2621,6 +2622,7 @@ export function AIConfigPage() {
 
   const renderMemoryTab = () => (
     <div className="space-y-4">
+      <MemoryTransferCard groupOptions={groupOptions} />
       <Card>
         <CardHeader>
           <CardTitle>长期记忆</CardTitle>
